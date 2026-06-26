@@ -165,7 +165,8 @@ object AppModule {
             PixelPlayDatabase.MIGRATION_38_39,
             PixelPlayDatabase.MIGRATION_39_40,
             PixelPlayDatabase.MIGRATION_40_41,
-            PixelPlayDatabase.MIGRATION_41_42
+            PixelPlayDatabase.MIGRATION_41_42,
+            PixelPlayDatabase.MIGRATION_42_43
         )
             .addCallback(PixelPlayDatabase.createRuntimeArtifactsCallback())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
@@ -261,6 +262,12 @@ object AppModule {
     @Provides
     fun provideJellyfinDao(database: PixelPlayDatabase): com.theveloper.pixelplay.data.database.JellyfinDao {
         return database.jellyfinDao()
+    }
+
+    @Singleton
+    @Provides
+    fun provideOfflineCacheDao(database: PixelPlayDatabase): com.theveloper.pixelplay.data.database.OfflineCacheDao {
+        return database.offlineCacheDao()
     }
 
     @Provides
@@ -585,5 +592,74 @@ object AppModule {
         musicDao: MusicDao
     ): ArtistImageRepository {
         return ArtistImageRepository(deezerApiService, musicDao)
+    }
+
+    // ── Offline caching subsystem ─────────────────────────────────
+
+    @Provides
+    @Singleton
+    fun provideOfflineCacheRepository(
+        dao: com.theveloper.pixelplay.data.database.OfflineCacheDao
+    ): com.theveloper.pixelplay.data.repository.OfflineCacheRepository {
+        return com.theveloper.pixelplay.data.repository.OfflineCacheRepository(dao)
+    }
+
+    @Provides
+    @Singleton
+    fun provideOfflineStorageManager(
+        @ApplicationContext context: Context
+    ): com.theveloper.pixelplay.data.offline.OfflineStorageManager {
+        return com.theveloper.pixelplay.data.offline.OfflineStorageManager(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideDownloadEngine(
+        okHttpClient: OkHttpClient,
+        navidromeRepository: com.theveloper.pixelplay.data.navidrome.NavidromeRepository,
+        jellyfinRepository: com.theveloper.pixelplay.data.jellyfin.JellyfinRepository,
+        navidromeDao: com.theveloper.pixelplay.data.database.NavidromeDao,
+        jellyfinDao: com.theveloper.pixelplay.data.database.JellyfinDao,
+        storageManager: com.theveloper.pixelplay.data.offline.OfflineStorageManager,
+        offlineCacheRepository: com.theveloper.pixelplay.data.repository.OfflineCacheRepository
+    ): com.theveloper.pixelplay.data.offline.DownloadEngine {
+        return com.theveloper.pixelplay.data.offline.DownloadEngine(
+            okHttpClient,
+            navidromeRepository,
+            jellyfinRepository,
+            navidromeDao,
+            jellyfinDao,
+            storageManager,
+            offlineCacheRepository
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideOfflineCacheManager(
+        offlineCacheRepository: com.theveloper.pixelplay.data.repository.OfflineCacheRepository,
+        downloadEngine: com.theveloper.pixelplay.data.offline.DownloadEngine,
+        storageManager: com.theveloper.pixelplay.data.offline.OfflineStorageManager,
+        userPreferencesRepository: UserPreferencesRepository,
+        workManager: WorkManager,
+        @ApplicationContext context: Context
+    ): com.theveloper.pixelplay.data.offline.OfflineCacheManager {
+        return com.theveloper.pixelplay.data.offline.OfflineCacheManager(
+            offlineCacheRepository,
+            downloadEngine,
+            storageManager,
+            userPreferencesRepository,
+            workManager,
+            context
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideOfflineAwarePlayerHelper(
+        @ApplicationContext context: Context,
+        offlineCacheManager: com.theveloper.pixelplay.data.offline.OfflineCacheManager
+    ): com.theveloper.pixelplay.data.offline.OfflineAwarePlayerHelper {
+        return com.theveloper.pixelplay.data.offline.OfflineAwarePlayerHelper(context, offlineCacheManager)
     }
 }

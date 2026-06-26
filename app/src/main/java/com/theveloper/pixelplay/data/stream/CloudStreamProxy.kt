@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
+import java.io.File
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
 
@@ -157,6 +158,10 @@ abstract class CloudStreamProxy<K : Any>(
     /** Extract the raw ID string from a parsed URI. Override for custom URI layouts. */
     protected open fun extractIdFromUri(uri: Uri): String? = uri.host
 
+    /** Returns true if the given URL is a local file path. */
+    protected open fun isLocalFilePath(url: String): Boolean =
+        url.startsWith("/") || url.startsWith("file://")
+
     // ─── Internal ──────────────────────────────────────────────────────
 
     protected suspend fun getOrFetchStreamUrl(id: K): String? {
@@ -196,6 +201,39 @@ abstract class CloudStreamProxy<K : Any>(
                             call.respond(HttpStatusCode.NotFound, "No stream URL available")
                             return@get
                         }
+
+                        // ── Local file path — serve directly from disk ──────
+                        if (isLocalFilePath(streamUrl)) {
+                            val localFile = File(streamUrl)
+                            if (!localFile.exists() || !localFile.canRead()) {
+                                call.respond(HttpStatusCode.NotFound, "Cached file not found or unreadable")
+                                return@get
+                            }
+                            val mimeExtension = localFile.extension.lowercase()
+                            val localContentType = when {
+                                mimeExtension == "flac" -> ContentType.parse("audio/flac")
+                                mimeExtension == "ogg" || mimeExtension == "opus" -> ContentType.Audio.OGG
+                                mimeExtension == "wav" -> ContentType.parse("audio/wav")
+                                mimeExtension == "aac" -> ContentType.parse("audio/aac")
+                                mimeExtension == "m4a" || mimeExtension == "mp4" -> ContentType.Audio.MP4
+                                else -> ContentType.Audio.MPEG
+                            }
+                            call.response.header("Accept-Ranges", "bytes")
+                            call.response.header("Content-Length", localFile.length().toString())
+                            call.respondBytesWriter(contentType = localContentType) {
+                                withContext(Dispatchers.IO) {
+                                    localFile.inputStream().use { input ->
+                                        val buffer = ByteArray(64 * 1024)
+                                        var bytesRead: Int
+                                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                                            writeFully(buffer, 0, bytesRead)
+                                        }
+                                    }
+                                }
+                            }
+                            return@get
+                        }
+
                         if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
                                 url = streamUrl,
                                 allowedHostSuffixes = allowedHostSuffixes,

@@ -1,6 +1,8 @@
 package com.theveloper.pixelplay.data.navidrome
 
 import android.net.Uri
+import com.theveloper.pixelplay.data.database.SourceType
+import com.theveloper.pixelplay.data.offline.OfflineCacheManager
 import com.theveloper.pixelplay.data.stream.CloudStreamProxy
 import com.theveloper.pixelplay.data.stream.CloudStreamSecurity
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -12,12 +14,13 @@ import javax.inject.Singleton
 /**
  * Local HTTP proxy server for streaming Navidrome/Subsonic audio.
  *
- * Resolves `navidrome://{songId}` URIs by generating authenticated streaming URLs
- * from the Navidrome server and proxying the audio data to ExoPlayer.
+ * Resolves `navidrome://{songId}` URIs by first checking the offline cache,
+ * then falling back to the Navidrome server for authenticated streaming URLs.
  */
 @Singleton
 class NavidromeStreamProxy @Inject constructor(
     private val repository: NavidromeRepository,
+    private val offlineCacheManager: OfflineCacheManager,
     okHttpClient: OkHttpClient
 ) : CloudStreamProxy<String>(okHttpClient) {
 
@@ -45,6 +48,21 @@ class NavidromeStreamProxy @Inject constructor(
     override fun formatIdForUrl(id: String): String = id
 
     override suspend fun resolveStreamUrl(id: String): String? {
+        // 1. Check if the song is cached locally for offline playback
+        try {
+            val cached = offlineCacheManager.getCachedSong(SourceType.NAVIDROME, id)
+            if (cached != null) {
+                val file = java.io.File(cached.filePath)
+                if (file.exists() && file.canRead()) {
+                    offlineCacheManager.touchLastAccessed(cached.id)
+                    return cached.filePath // Serve from local cache
+                }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "NavidromeStreamProxy: Cache check failed, falling back to network")
+        }
+
+        // 2. Fall back to network stream
         return try {
             repository.getStreamUrl(id)
         } catch (e: Exception) {

@@ -1,6 +1,8 @@
 package com.theveloper.pixelplay.data.jellyfin
 
 import android.net.Uri
+import com.theveloper.pixelplay.data.database.SourceType
+import com.theveloper.pixelplay.data.offline.OfflineCacheManager
 import com.theveloper.pixelplay.data.stream.CloudStreamProxy
 import com.theveloper.pixelplay.data.stream.CloudStreamSecurity
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -12,6 +14,7 @@ import javax.inject.Singleton
 @Singleton
 class JellyfinStreamProxy @Inject constructor(
     private val repository: JellyfinRepository,
+    private val offlineCacheManager: OfflineCacheManager,
     okHttpClient: OkHttpClient
 ) : CloudStreamProxy<String>(okHttpClient) {
 
@@ -35,6 +38,21 @@ class JellyfinStreamProxy @Inject constructor(
     override fun formatIdForUrl(id: String): String = id
 
     override suspend fun resolveStreamUrl(id: String): String? {
+        // 1. Check if the song is cached locally for offline playback
+        try {
+            val cached = offlineCacheManager.getCachedSong(SourceType.JELLYFIN, id)
+            if (cached != null) {
+                val file = java.io.File(cached.filePath)
+                if (file.exists() && file.canRead()) {
+                    offlineCacheManager.touchLastAccessed(cached.id)
+                    return cached.filePath // Serve from local cache
+                }
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "JellyfinStreamProxy: Cache check failed, falling back to network")
+        }
+
+        // 2. Fall back to network stream
         return try {
             repository.getStreamUrl(id)
         } catch (e: Exception) {

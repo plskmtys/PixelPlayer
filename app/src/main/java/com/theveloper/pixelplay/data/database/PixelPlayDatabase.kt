@@ -34,9 +34,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         JellyfinSongEntity::class,
         JellyfinPlaylistEntity::class,
         AiCacheEntity::class,
-        AiUsageEntity::class
+        AiUsageEntity::class,
+        CachedSongEntity::class
     ],
-    version = 42,
+    version = 43,
     exportSchema = true
 )
 abstract class PixelPlayDatabase : RoomDatabase() {
@@ -56,6 +57,7 @@ abstract class PixelPlayDatabase : RoomDatabase() {
     abstract fun jellyfinDao(): JellyfinDao
     abstract fun aiCacheDao(): AiCacheDao
     abstract fun aiUsageDao(): AiUsageDao
+    abstract fun offlineCacheDao(): OfflineCacheDao
 
     companion object {
         // Gap-bridging no-op migrations for missing version ranges.
@@ -744,6 +746,38 @@ abstract class PixelPlayDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_navidrome_songs_navidrome_id ON navidrome_songs(navidrome_id)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_navidrome_songs_playlist_id ON navidrome_songs(playlist_id)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_navidrome_songs_playlist_id_date_added ON navidrome_songs(playlist_id, date_added)")
+            }
+        }
+
+        val MIGRATION_42_43 = object : Migration(42, 43) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS cached_songs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        source_type INTEGER NOT NULL,
+                        provider_song_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        artist_name TEXT NOT NULL,
+                        album_name TEXT NOT NULL,
+                        album_id INTEGER NOT NULL,
+                        duration INTEGER NOT NULL,
+                        mime_type TEXT,
+                        bitrate INTEGER,
+                        file_path TEXT NOT NULL,
+                        file_size INTEGER NOT NULL,
+                        artwork_path TEXT,
+                        download_status TEXT NOT NULL DEFAULT 'PENDING',
+                        downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                        downloaded_at INTEGER NOT NULL DEFAULT 0,
+                        last_accessed INTEGER NOT NULL DEFAULT 0,
+                        content_uri_string TEXT NOT NULL
+                    )
+                """.trimIndent())
+
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_cached_songs_source_song ON cached_songs(source_type, provider_song_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cached_songs_status ON cached_songs(download_status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cached_songs_last_accessed ON cached_songs(last_accessed)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cached_songs_source_type ON cached_songs(source_type)")
             }
         }
 

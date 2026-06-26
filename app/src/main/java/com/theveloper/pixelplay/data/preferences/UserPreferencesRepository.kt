@@ -211,6 +211,8 @@ class UserPreferencesRepository @Inject constructor(
         // Developer options
         val ALBUM_ART_QUALITY = stringPreferencesKey("album_art_quality")
         val ALBUM_ART_CACHE_LIMIT_MB = intPreferencesKey("album_art_cache_limit_mb")
+        val OFFLINE_CACHE_QUOTA_MB = intPreferencesKey("offline_cache_quota_mb")
+        val OFFLINE_WIFI_ONLY = booleanPreferencesKey("offline_wifi_only")
         val TAP_BACKGROUND_CLOSES_PLAYER = booleanPreferencesKey("tap_background_closes_player")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val ADVANCED_PERFORMANCE_DIAGNOSTICS_ENABLED =
@@ -1229,6 +1231,28 @@ suspend fun markDirectoryRulesVersionApplied(version: Int) {
         dataStore.edit { it[PreferencesKeys.ALBUM_ART_CACHE_LIMIT_MB] = limitMb.coerceIn(50, 1500) }
     }
 
+    /** Offline cache storage quota in megabytes. */
+    val offlineCacheQuotaMbFlow: Flow<Int> =
+        pref { it[PreferencesKeys.OFFLINE_CACHE_QUOTA_MB] ?: DEFAULT_OFFLINE_CACHE_QUOTA_MB }
+
+    suspend fun setOfflineCacheQuotaMb(quotaMb: Int) {
+        dataStore.edit { it[PreferencesKeys.OFFLINE_CACHE_QUOTA_MB] = quotaMb.coerceIn(256, 20480) }
+    }
+
+    /** Returns the offline cache quota in bytes. */
+    suspend fun getOfflineCacheQuotaBytes(): Long {
+        val mb = dataStore.data.first()[PreferencesKeys.OFFLINE_CACHE_QUOTA_MB] ?: DEFAULT_OFFLINE_CACHE_QUOTA_MB
+        return mb.toLong() * 1024L * 1024L
+    }
+
+    /** Whether to restrict offline downloads to Wi-Fi only. */
+    val offlineWifiOnlyFlow: Flow<Boolean> =
+        pref { it[PreferencesKeys.OFFLINE_WIFI_ONLY] ?: DEFAULT_OFFLINE_WIFI_ONLY }
+
+    suspend fun setOfflineWifiOnly(wifiOnly: Boolean) {
+        dataStore.edit { it[PreferencesKeys.OFFLINE_WIFI_ONLY] = wifiOnly }
+    }
+
     /** Whether tapping the player sheet background closes it. Defaults to false to avoid accidental dismissal. */
     val tapBackgroundClosesPlayerFlow: Flow<Boolean> =
         pref { it[PreferencesKeys.TAP_BACKGROUND_CLOSES_PLAYER] ?: false }
@@ -1376,6 +1400,11 @@ suspend fun markDirectoryRulesVersionApplied(version: Int) {
         )
 
         const val DEFAULT_ALBUM_ART_CACHE_LIMIT_MB = 200
+
+        /** Default offline cache quota: 2048 MB (2 GB) */
+        const val DEFAULT_OFFLINE_CACHE_QUOTA_MB = 2048
+        /** Default offline Wi-Fi only: false (allow cellular downloads) */
+        const val DEFAULT_OFFLINE_WIFI_ONLY = false
     }
 
     // ─── Private utilities ────────────────────────────────────────────────────
